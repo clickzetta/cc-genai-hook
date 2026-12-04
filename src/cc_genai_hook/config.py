@@ -34,6 +34,9 @@ DEFAULTS: Dict[str, Any] = {
         "service.name": "claude-code",
         "attributes": {},
     },
+    "span": {
+        "attributes_from_env": {},
+    },
     "content": {
         "mode": "last_turn",
         "include_thinking": False,
@@ -207,11 +210,44 @@ def resolve_resource_attributes(
     return attrs
 
 
+def _span_env_mapping(cfg: Mapping[str, Any]) -> Mapping[str, str]:
+    span = cfg.get("span", {})
+    if not isinstance(span, Mapping):
+        raise ConfigError("span must be an object")
+    mapping = span.get("attributes_from_env", {})
+    if not isinstance(mapping, Mapping):
+        raise ConfigError("span.attributes_from_env must be an object")
+    for attribute, env_name in mapping.items():
+        if (
+            not isinstance(attribute, str)
+            or not attribute.strip()
+            or not isinstance(env_name, str)
+            or not env_name.strip()
+        ):
+            raise ConfigError(
+                "span.attributes_from_env must map nonempty attribute names "
+                "to nonempty environment variable names"
+            )
+    return mapping
+
+
+def resolve_span_attributes(
+    cfg: Mapping[str, Any], env: Mapping[str, str] = os.environ
+) -> dict[str, str]:
+    """Read explicitly configured environment values; omit unset or empty ones."""
+    return {
+        attribute: env[env_name]
+        for attribute, env_name in _span_env_mapping(cfg).items()
+        if env.get(env_name)
+    }
+
+
 def load_config(path: Optional[str] = None, require_endpoint: bool = False) -> Dict[str, Any]:
     """Load config, merge defaults, apply environment overrides."""
 
     config_path = os.path.expanduser(path) if path else default_config_path()
     cfg = _deep_merge(DEFAULTS, _read_json(config_path))
+    _span_env_mapping(cfg)
 
     # Environment overrides.
     cfg["enabled"] = _env_bool("CC_GENAI_HOOK_ENABLED", bool(cfg.get("enabled", True)))

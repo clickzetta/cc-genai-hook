@@ -22,6 +22,12 @@
       "enduser.id": "${USER}"
     }
   },
+  "span": {
+    "attributes_from_env": {
+      "experiment.sample_id": "SAMPLE_ID",
+      "experiment.run_id": "RUN_ID"
+    }
+  },
   "content": {
     "mode": "last_turn",
     "include_thinking": false,

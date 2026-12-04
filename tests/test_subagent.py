@@ -22,7 +22,7 @@ def _write_rows(path, rows):
     path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
 
 
-def test_parent_stop_builds_subagent_subtree(tmp_path):
+def test_parent_stop_builds_subagent_subtree(tmp_path, monkeypatch):
     projects = tmp_path / "projects"
     projects.mkdir()
     parent = projects / "s1.jsonl"
@@ -141,6 +141,8 @@ def test_parent_stop_builds_subagent_subtree(tmp_path):
     )
 
     cfg = _config(tmp_path)
+    cfg["span"]["attributes_from_env"] = {"experiment.run_id": "RUN_ID"}
+    monkeypatch.setenv("RUN_ID", "run_subagent_test")
     handle_stop(
         {"session_id": "s1", "transcript_path": str(parent)},
         "stop",
@@ -186,3 +188,4 @@ def test_parent_stop_builds_subagent_subtree(tmp_path):
 
     for span in spans:
         assert span["context"]["trace_id"] == root["context"]["trace_id"]
+        assert span["attributes"]["experiment.run_id"] == "run_subagent_test"
