@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import re
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -290,6 +291,11 @@ def root_attributes(
         ),
         "claude_code.genai_hook.turn.segment": segment_seq,
     }
+    # Replay matching reads span attributes, not resource attributes.
+    for key in ("singsight_dataset_identifier", "singsight_replay_run_id"):
+        value = os.environ.get(key.upper())
+        if value:
+            attrs[key] = value
     cache_name = compat.get("cache_write_attribute") or "cache_creation"
     if cache_name == "cache_write":
         attrs["gen_ai.usage.cache_write.input_tokens"] = total_creation

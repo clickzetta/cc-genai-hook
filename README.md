@@ -114,6 +114,27 @@ cc-genai-hook doctor --send-test
 - `CC_GENAI_HOOK_CONTENT_MODE`
 - `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
 - `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS`
+- `SINGSIGHT_DATASET_IDENTIFIER` / `SINGSIGHT_REPLAY_RUN_ID`（可选的回放 Span 标记）
+
+### SingSight 数据集回放标记
+
+回放程序可在启动每条样本的 Claude Code 进程时传入样本 ID 和轮次 ID：
+
+```bash
+SINGSIGHT_DATASET_IDENTIFIER="sample_123" \
+SINGSIGHT_REPLAY_RUN_ID="replay_456" \
+claude -p "该样本的完整输入"
+```
+
+Hook 将非空值写入 Agent 根 Span 的 `singsight_dataset_identifier` 和
+`singsight_replay_run_id` 属性，供 SingSight 将新 Trace 与冻结样本和回放轮次关联。
+这两个属性不是 Resource 属性；仅设置 `OTEL_RESOURCE_ATTRIBUTES` 无法替代它们。
+`ordered` 和 `realtime` 模式均支持，未设置或为空的值会省略。
+
+ID 应直接使用 SingSight 执行清单的 `traceAttributes`，不要放进 prompt。
+同一样本跨轮保持样本 ID 不变，每轮使用新的轮次 ID。每条样本使用独立的 Claude
+会话；并发执行时为每个子进程单独传入环境变量，避免共享配置文件或全局环境串标。
+整个会话期间保持标记不变，以便后续 Stop/SessionEnd hook 使用相同的关联信息。
 
 ## 命令
 

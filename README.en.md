@@ -115,6 +115,30 @@ Environment overrides:
 - `CC_GENAI_HOOK_CONTENT_MODE`
 - `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
 - `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS`
+- `SINGSIGHT_DATASET_IDENTIFIER` / `SINGSIGHT_REPLAY_RUN_ID` (optional replay span tags)
+
+### SingSight dataset replay tags
+
+A replay runner can pass the sample and run IDs when starting Claude Code for each sample:
+
+```bash
+SINGSIGHT_DATASET_IDENTIFIER="sample_123" \
+SINGSIGHT_REPLAY_RUN_ID="replay_456" \
+claude -p "The complete sample input"
+```
+
+The hook adds nonempty values to the agent root span as `singsight_dataset_identifier`
+and `singsight_replay_run_id`, allowing SingSight to associate the new trace with the
+frozen sample and replay run. These are span attributes; setting
+`OTEL_RESOURCE_ATTRIBUTES` alone does not replace them. Both `ordered` and `realtime`
+modes support them. Unset or empty values are omitted.
+
+Use the IDs from the SingSight execution manifest's `traceAttributes` directly,
+without adding them to the prompt. Keep the sample ID across runs and use a new
+run ID for each replay. Use a separate Claude session for each sample and pass an
+independent environment to each subprocess when running concurrently, instead of
+editing shared configuration or global environment variables. Keep the tags fixed
+throughout each session so subsequent Stop/SessionEnd hooks retain the association.
 
 ## Commands
 

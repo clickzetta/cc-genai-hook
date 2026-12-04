@@ -113,6 +113,46 @@ def test_failed_emit_aborts_reserved_segment(tmp_path, monkeypatch):
         store.close()
 
 
+@pytest.mark.parametrize("tool_mode", ["ordered", "realtime"])
+def test_exported_roots_keep_each_invocations_replay_tags(tmp_path, monkeypatch, tool_mode):
+    transcript = tmp_path / "transcript.jsonl"
+    _write_transcript(transcript)
+    config_path = tmp_path / "genai-hook.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "exporter": {"endpoint": "http://127.0.0.1:4318"},
+                "hook": {"dry_run": True, "tool_mode": tool_mode},
+                "state": {"dir": str(tmp_path / "state")},
+            }
+        )
+    )
+    cfg = load_config(str(config_path))
+    for index in range(2):
+        monkeypatch.setenv("SINGSIGHT_DATASET_IDENTIFIER", f"sample_{index}")
+        monkeypatch.setenv("SINGSIGHT_REPLAY_RUN_ID", f"replay_{index}")
+        result = handle_stop(
+            {"session_id": f"session_{index}", "transcript_path": str(transcript)},
+            "stop",
+            cfg,
+        )
+        assert result.flush_ok and result.emitted == 1
+
+    spans = [json.loads(line) for line in (tmp_path / "state" / "dry-run.jsonl").read_text().splitlines()]
+    roots = [span for span in spans if span["name"] == "invoke_agent"]
+    assert len(roots) == 2
+    for index, root in enumerate(roots):
+        assert root["parent_id"] is None
+        assert root["attributes"]["singsight_dataset_identifier"] == f"sample_{index}"
+        assert root["attributes"]["singsight_replay_run_id"] == f"replay_{index}"
+        assert f"sample_{index}" not in root["attributes"]["gen_ai.input.messages"]
+        assert f"replay_{index}" not in root["attributes"]["gen_ai.input.messages"]
+    assert roots[0]["context"]["trace_id"] != roots[1]["context"]["trace_id"]
+    for chat in (span for span in spans if span["name"] == "chat"):
+        assert "singsight_dataset_identifier" not in chat["attributes"]
+        assert "singsight_replay_run_id" not in chat["attributes"]
+
+
 def test_prune_state_removes_expired_sessions(tmp_path):
     from cc_genai_hook.hook import prune_state
 
