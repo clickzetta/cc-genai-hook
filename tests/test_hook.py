@@ -114,7 +114,10 @@ def test_failed_emit_aborts_reserved_segment(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("tool_mode", ["ordered", "realtime"])
-def test_exported_roots_keep_each_invocations_replay_tags(tmp_path, monkeypatch, tool_mode):
+@pytest.mark.parametrize("content_mode", ["last_turn", "none"])
+def test_exported_spans_keep_each_invocations_configured_attributes(
+    tmp_path, monkeypatch, tool_mode, content_mode
+):
     transcript = tmp_path / "transcript.jsonl"
     _write_transcript(transcript)
     config_path = tmp_path / "genai-hook.json"
@@ -123,14 +126,24 @@ def test_exported_roots_keep_each_invocations_replay_tags(tmp_path, monkeypatch,
             {
                 "exporter": {"endpoint": "http://127.0.0.1:4318"},
                 "hook": {"dry_run": True, "tool_mode": tool_mode},
+                "content": {"mode": content_mode},
+                "span": {
+                    "attributes_from_env": {
+                        "experiment.sample_id": "MY_SAMPLE",
+                        "experiment.run_id": "custom_run",
+                        "gen_ai.operation.name": "OVERRIDE_OPERATION",
+                    }
+                },
                 "state": {"dir": str(tmp_path / "state")},
             }
         )
     )
     cfg = load_config(str(config_path))
+    monkeypatch.setenv("UNRELATED_SECRET", "not-a-span-attribute")
+    monkeypatch.setenv("OVERRIDE_OPERATION", "custom-operation")
     for index in range(2):
-        monkeypatch.setenv("SINGSIGHT_DATASET_IDENTIFIER", f"sample_{index}")
-        monkeypatch.setenv("SINGSIGHT_REPLAY_RUN_ID", f"replay_{index}")
+        monkeypatch.setenv("MY_SAMPLE", f"sample_{index}")
+        monkeypatch.setenv("custom_run", f"run_{index}")
         result = handle_stop(
             {"session_id": f"session_{index}", "transcript_path": str(transcript)},
             "stop",
@@ -138,19 +151,37 @@ def test_exported_roots_keep_each_invocations_replay_tags(tmp_path, monkeypatch,
         )
         assert result.flush_ok and result.emitted == 1
 
+    monkeypatch.delenv("MY_SAMPLE")
+    monkeypatch.setenv("custom_run", "")
+    result = handle_stop(
+        {"session_id": "session_2", "transcript_path": str(transcript)}, "stop", cfg
+    )
+    assert result.flush_ok and result.emitted == 1
+
     spans = [json.loads(line) for line in (tmp_path / "state" / "dry-run.jsonl").read_text().splitlines()]
     roots = [span for span in spans if span["name"] == "invoke_agent"]
-    assert len(roots) == 2
+    assert len(roots) == 3
     for index, root in enumerate(roots):
         assert root["parent_id"] is None
-        assert root["attributes"]["singsight_dataset_identifier"] == f"sample_{index}"
-        assert root["attributes"]["singsight_replay_run_id"] == f"replay_{index}"
-        assert f"sample_{index}" not in root["attributes"]["gen_ai.input.messages"]
-        assert f"replay_{index}" not in root["attributes"]["gen_ai.input.messages"]
-    assert roots[0]["context"]["trace_id"] != roots[1]["context"]["trace_id"]
-    for chat in (span for span in spans if span["name"] == "chat"):
-        assert "singsight_dataset_identifier" not in chat["attributes"]
-        assert "singsight_replay_run_id" not in chat["attributes"]
+        assert f"sample_{index}" not in root["attributes"].get("gen_ai.input.messages", "")
+        assert f"run_{index}" not in root["attributes"].get("gen_ai.input.messages", "")
+    trace_indices = {root["context"]["trace_id"]: i for i, root in enumerate(roots)}
+    assert len(trace_indices) == 3
+    assert any(span["name"] == "chat" for span in spans)
+    for span in spans:
+        index = trace_indices[span["context"]["trace_id"]]
+        if index < 2:
+            assert span["attributes"]["experiment.sample_id"] == f"sample_{index}"
+            assert span["attributes"]["experiment.run_id"] == f"run_{index}"
+        else:
+            assert "experiment.sample_id" not in span["attributes"]
+            assert "experiment.run_id" not in span["attributes"]
+        assert span["attributes"]["gen_ai.operation.name"] == span["name"]
+        assert "experiment.sample_id" not in span["resource"]["attributes"]
+        assert "not-a-span-attribute" not in json.dumps(span)
+        if content_mode == "none":
+            assert "gen_ai.input.messages" not in span["attributes"]
+            assert "gen_ai.output.messages" not in span["attributes"]
 
 
 def test_prune_state_removes_expired_sessions(tmp_path):

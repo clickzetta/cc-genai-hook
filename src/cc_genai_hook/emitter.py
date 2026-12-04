@@ -15,7 +15,7 @@ from opentelemetry.trace import Status, StatusCode
 from opentelemetry.exporter.otlp.proto.http import Compression
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import (
     BatchSpanProcessor,
     SimpleSpanProcessor,
@@ -24,6 +24,7 @@ from opentelemetry.sdk.trace.export import (
 )
 
 from . import __version__
+from .config import resolve_span_attributes
 from .genai import (
     ContentProcessor,
     as_text,
@@ -88,6 +89,19 @@ class JsonlExporter(SpanExporter):
         return None
 
 
+class ConfiguredAttributesSpanProcessor(SpanProcessor):
+    """Attach opt-in environment attributes without replacing built-in values."""
+
+    def __init__(self, attributes: dict[str, str]):
+        self.attributes = attributes
+
+    def on_start(self, span, parent_context=None):
+        existing = span.attributes or {}
+        for key, value in self.attributes.items():
+            if key not in existing:
+                span.set_attribute(key, value)
+
+
 def _compression(name: str):
     return {
         "gzip": Compression.Gzip,
@@ -97,6 +111,7 @@ def _compression(name: str):
 
 
 def build_tracer(config: Dict[str, Any]) -> TracerBundle:
+    span_attrs = resolve_span_attributes(config)
     resource_attrs = dict(config["resource"].get("resolved_attributes") or {})
     resource_attrs.setdefault("service.name", "claude-code")
     resource_attrs.setdefault("telemetry.source", "claude-code-genai-hook")
@@ -109,6 +124,8 @@ def build_tracer(config: Dict[str, Any]) -> TracerBundle:
         resource=Resource.create(resource_attrs),
         id_generator=DeterministicIdGenerator(),
     )
+    if span_attrs:
+        provider.add_span_processor(ConfiguredAttributesSpanProcessor(span_attrs))
 
     dry_run = bool(config.get("hook", {}).get("dry_run", False))
     if dry_run:

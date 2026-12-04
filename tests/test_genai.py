@@ -1,5 +1,3 @@
-import pytest
-
 from cc_genai_hook.genai import ContentProcessor, chat_attributes, root_attributes
 from cc_genai_hook.transcript import TimelineItem
 
@@ -101,30 +99,3 @@ def test_content_mode_none_omits_messages():
     attrs = chat_attributes(assistant, 1, [prompt, assistant], "s1", content, COMPAT)
     assert "gen_ai.input.messages" not in attrs
     assert "gen_ai.output.messages" not in attrs
-
-
-@pytest.mark.parametrize(
-    "sample_id,run_id",
-    [(None, None), ("", ""), ("sample_1", None), (None, "replay_A"), ("sample_1", "replay_A")],
-)
-def test_root_replay_attributes_are_opt_in(monkeypatch, sample_id, run_id):
-    values = {
-        "singsight_dataset_identifier": sample_id,
-        "singsight_replay_run_id": run_id,
-    }
-    for key, value in values.items():
-        if value is None:
-            monkeypatch.delenv(key.upper(), raising=False)
-        else:
-            monkeypatch.setenv(key.upper(), value)
-    prompt, assistant = _items()
-    content = ContentProcessor({"mode": "none"})
-    attrs = root_attributes([assistant], prompt, "s1", 0, "claude-code", content, COMPAT)
-    for key, value in values.items():
-        if value:
-            assert attrs[key] == value
-        else:
-            assert key not in attrs
-    assert "gen_ai.input.messages" not in attrs
-    assert "gen_ai.output.messages" not in attrs
-    assert attrs["gen_ai.operation.name"] == "invoke_agent"

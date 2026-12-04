@@ -10,6 +10,7 @@ from cc_genai_hook.config import (
     parse_otel_headers,
     resolve_endpoint,
     resolve_headers,
+    resolve_span_attributes,
 )
 
 
@@ -81,3 +82,42 @@ def test_ttl_days_default_and_zero(tmp_path):
     assert load_config(str(path))["state"]["ttl_days"] == 14
     path.write_text(json.dumps({"state": {"dir": str(tmp_path), "ttl_days": 0}}))
     assert load_config(str(path))["state"]["ttl_days"] == 0
+
+
+def test_span_attributes_only_read_configured_environment_variables():
+    cfg = {
+        "span": {
+            "attributes_from_env": {
+                "experiment.sample_id": "MY_SAMPLE",
+                "experiment.run_id": "custom_run",
+                "experiment.missing": "MISSING",
+                "experiment.empty": "EMPTY",
+            }
+        }
+    }
+    env = {"MY_SAMPLE": "sample_1", "custom_run": "run_2", "EMPTY": "", "UNRELATED": "private"}
+    assert resolve_span_attributes(cfg, env) == {
+        "experiment.sample_id": "sample_1",
+        "experiment.run_id": "run_2",
+    }
+    assert resolve_span_attributes({}, env) == {}
+
+
+@pytest.mark.parametrize(
+    "span",
+    [
+        None, [], "invalid",
+        {"attributes_from_env": None},
+        {"attributes_from_env": []},
+        {"attributes_from_env": "SAMPLE_ID"},
+        {"attributes_from_env": {"": "SAMPLE_ID"}},
+        {"attributes_from_env": {"sample.id": ""}},
+        {"attributes_from_env": {"sample.id": 123}},
+        {"attributes_from_env": {"sample.id": "   "}},
+    ],
+)
+def test_invalid_span_environment_mapping_rejected(tmp_path, span):
+    path = tmp_path / "genai-hook.json"
+    path.write_text(json.dumps({"span": span}))
+    with pytest.raises(ConfigError, match="span"):
+        load_config(str(path))

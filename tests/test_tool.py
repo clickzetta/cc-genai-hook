@@ -69,6 +69,18 @@ def test_tool_span_attributes_and_dedupe(tmp_path):
     assert len(_spans(tmp_path)) == 1
 
 
+def test_tool_span_includes_configured_environment_attributes(tmp_path, monkeypatch):
+    cfg = _config(tmp_path)
+    cfg["span"]["attributes_from_env"] = {"experiment.run_id": "RUN_ID"}
+    monkeypatch.setenv("RUN_ID", "run_tool_test")
+    result = handle_tool(_payload(), "post_tool_use", cfg)
+    assert result.flush_ok and result.emitted == 1
+    span = _spans(tmp_path)[0]
+    assert span["name"] == "execute_tool"
+    assert span["attributes"]["experiment.run_id"] == "run_tool_test"
+    assert "experiment.run_id" not in span["resource"]["attributes"]
+
+
 def test_tool_failure_and_interrupt(tmp_path):
     cfg = _config(tmp_path)
     result = handle_tool(
